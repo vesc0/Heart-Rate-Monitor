@@ -1,159 +1,225 @@
 import SwiftUI
 import UIKit
 
-private struct AppTopGradientNavigationBarModifier: ViewModifier {
+// MARK: - Ambient Theme & Surfaces
+
+struct AppAmbientBackground: View {
     @Environment(\.colorScheme) private var colorScheme
 
-    private var topGradient: some View {
-        ZStack {
-            LinearGradient(
-                colors: gradientStops,
-                startPoint: .top,
-                endPoint: .bottom
-            )
-
-            RadialGradient(
-                colors: leadingAccentStops,
-                center: .topLeading,
-                startRadius: 8,
-                endRadius: 210
-            )
-
-            RadialGradient(
-                colors: trailingAccentStops,
-                center: .topTrailing,
-                startRadius: 10,
-                endRadius: 240
-            )
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack {
+                baseColor
+                if colorScheme == .dark {
+                    glow(
+                        color: Color(red: 0.62, green: 0.10, blue: 0.18),
+                        opacity: 0.44,
+                        center: CGPoint(x: w * 0.16, y: h * 0.10),
+                        radius: w * 0.95
+                    )
+                    glow(
+                        color: Color(red: 0.50, green: 0.08, blue: 0.24),
+                        opacity: 0.40,
+                        center: CGPoint(x: w * 0.88, y: h * 0.16),
+                        radius: w * 0.92
+                    )
+                    glow(
+                        color: Color(red: 0.44, green: 0.09, blue: 0.16),
+                        opacity: 0.28,
+                        center: CGPoint(x: w * 0.48, y: h * 0.45),
+                        radius: w * 0.88
+                    )
+                    glow(
+                        color: Color(red: 0.36, green: 0.07, blue: 0.18),
+                        opacity: 0.26,
+                        center: CGPoint(x: w * 0.18, y: h * 0.84),
+                        radius: w * 0.85
+                    )
+                } else {
+                    glow(
+                        color: Color(red: 0.95, green: 0.28, blue: 0.36),
+                        opacity: 0.16,
+                        center: CGPoint(x: w * 0.16, y: h * 0.10),
+                        radius: w * 0.95
+                    )
+                    glow(
+                        color: Color(red: 0.92, green: 0.24, blue: 0.42),
+                        opacity: 0.14,
+                        center: CGPoint(x: w * 0.88, y: h * 0.16),
+                        radius: w * 0.92
+                    )
+                    glow(
+                        color: Color(red: 0.96, green: 0.36, blue: 0.40),
+                        opacity: 0.10,
+                        center: CGPoint(x: w * 0.48, y: h * 0.45),
+                        radius: w * 0.88
+                    )
+                    glow(
+                        color: Color(red: 0.90, green: 0.28, blue: 0.38),
+                        opacity: 0.10,
+                        center: CGPoint(x: w * 0.18, y: h * 0.84),
+                        radius: w * 0.85
+                    )
+                }
+            }
         }
-        .mask(
-            LinearGradient(
-                stops: [
-                    .init(color: .black, location: 0.00),
-                    .init(color: .black.opacity(0.94), location: 0.22),
-                    .init(color: .black.opacity(0.62), location: 0.56),
-                    .init(color: .clear, location: 1.00)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
-        .frame(height: 230)
-        .offset(y: -10)
-        .ignoresSafeArea(edges: .top)
+        .ignoresSafeArea()
         .allowsHitTesting(false)
     }
 
-    private var gradientStops: [Color] {
-        if colorScheme == .dark {
-            return [
-                Color(red: 0.67, green: 0.10, blue: 0.16).opacity(0.90),
-                Color(red: 0.86, green: 0.20, blue: 0.30).opacity(0.58),
-                Color(red: 1.00, green: 0.52, blue: 0.60).opacity(0.22),
-                .clear
-            ]
-        }
-
-        return [
-            Color(red: 0.78, green: 0.08, blue: 0.14).opacity(0.92),
-            Color(red: 0.94, green: 0.20, blue: 0.30).opacity(0.62),
-            Color(red: 1.00, green: 0.54, blue: 0.60).opacity(0.24),
-            .clear
-        ]
+    private var baseColor: Color {
+        colorScheme == .dark
+            ? Color(red: 0.055, green: 0.032, blue: 0.038)
+            : Color(red: 0.976, green: 0.961, blue: 0.963)
     }
 
-    private var leadingAccentStops: [Color] {
-        if colorScheme == .dark {
-            return [
-                Color(red: 1.00, green: 0.40, blue: 0.48).opacity(0.24),
-                .clear
-            ]
-        }
+    private func glow(color: Color, opacity: Double, center: CGPoint, radius: CGFloat) -> some View {
+        Circle()
+            .fill(
+                RadialGradient(
+                    stops: [
+                        .init(color: color.opacity(opacity), location: 0.0),
+                        .init(color: color.opacity(opacity * 0.68), location: 0.32),
+                        .init(color: color.opacity(opacity * 0.30), location: 0.65),
+                        .init(color: color.opacity(opacity * 0.08), location: 0.85),
+                        .init(color: color.opacity(0), location: 1.0)
+                    ],
+                    center: .center,
+                    startRadius: 0,
+                    endRadius: radius
+                )
+            )
+            .frame(width: radius * 2, height: radius * 2)
+            .position(center)
+    }
+}
 
-        return [
-            Color(red: 1.00, green: 0.38, blue: 0.45).opacity(0.30),
-            .clear
-        ]
+enum AppPalette {
+    static let accentRed = Color(red: 0.92, green: 0.22, blue: 0.28)
+    static let accentRose = Color(red: 0.98, green: 0.34, blue: 0.40)
+
+    static func cardSurface(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 0.18, green: 0.10, blue: 0.12).opacity(0.48)
+            : Color.white.opacity(0.72)
     }
 
-    private var trailingAccentStops: [Color] {
-        if colorScheme == .dark {
-            return [
-                Color(red: 1.00, green: 0.46, blue: 0.54).opacity(0.36),
-                .clear
-            ]
-        }
-
-        return [
-            Color(red: 1.00, green: 0.44, blue: 0.50).opacity(0.42),
-            .clear
-        ]
+    static func cardBorder(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 1.0, green: 0.55, blue: 0.58).opacity(0.10)
+            : Color(red: 0.85, green: 0.20, blue: 0.26).opacity(0.09)
     }
+
+    static func listRowSurface(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 0.18, green: 0.10, blue: 0.12).opacity(0.52)
+            : Color.white.opacity(0.74)
+    }
+
+    static func subtleFill(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 0.10, green: 0.05, blue: 0.065).opacity(0.45)
+            : Color(red: 0.95, green: 0.91, blue: 0.92).opacity(0.65)
+    }
+}
+
+private struct GlassCardModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    let cornerRadius: CGFloat
 
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: .top) {
-                topGradient
+            .background(
+                .ultraThinMaterial.opacity(colorScheme == .dark ? 0.18 : 0.55),
+                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            )
+            .background(
+                AppPalette.cardSurface(for: colorScheme),
+                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(AppPalette.cardBorder(for: colorScheme), lineWidth: 0.75)
+            )
+    }
+}
+
+// MARK: - Red-Accented Pill Switch
+
+struct AccentPillPicker<Option: Hashable & Identifiable>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    let title: (Option) -> String
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Namespace private var pillNamespace
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(options) { option in
+                let isSelected = selection == option
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                        selection = option
+                    }
+                } label: {
+                    Text(title(option))
+                        .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.78))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [AppPalette.accentRose, AppPalette.accentRed],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                    )
+                                    .shadow(color: AppPalette.accentRed.opacity(colorScheme == .dark ? 0.35 : 0.22), radius: 6, y: 2)
+                                    .matchedGeometryEffect(id: "selectedPill", in: pillNamespace)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
-            .background {
-                AppNavigationBarBehaviorConfigurator()
-                    .frame(width: 0, height: 0)
-            }
+        }
+        .padding(4)
+        .background(
+            Capsule()
+                .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
+        )
+        .overlay(
+            Capsule()
+                .strokeBorder(AppPalette.cardBorder(for: colorScheme), lineWidth: 0.75)
+        )
     }
 }
 
-private struct AppNavigationBarBehaviorConfigurator: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> NavigationBarBehaviorViewController {
-        NavigationBarBehaviorViewController()
-    }
+// MARK: - Liquid Glass Stop Button
 
-    func updateUIViewController(_ uiViewController: NavigationBarBehaviorViewController, context: Context) {
-        DispatchQueue.main.async {
-            uiViewController.applyBehaviorIfPossible()
+struct LiquidGlassStopButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text("Stop")
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(.red)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 6)
         }
+        .buttonStyle(.glass)
     }
 }
 
-private final class NavigationBarBehaviorViewController: UIViewController {
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        applyBehaviorIfPossible()
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        applyBehaviorIfPossible()
-    }
-
-    func applyBehaviorIfPossible() {
-        guard let navigationBar = navigationController?.navigationBar else {
-            return
-        }
-
-        let textAttributes: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor.label]
-
-        let scrollEdge = UINavigationBarAppearance()
-        scrollEdge.configureWithTransparentBackground()
-        scrollEdge.shadowColor = .clear
-        scrollEdge.titleTextAttributes = textAttributes
-        scrollEdge.largeTitleTextAttributes = textAttributes
-
-        let standard = UINavigationBarAppearance()
-        standard.configureWithDefaultBackground()
-        standard.shadowColor = .clear
-        standard.titleTextAttributes = textAttributes
-        standard.largeTitleTextAttributes = textAttributes
-
-        navigationBar.prefersLargeTitles = true
-        navigationBar.tintColor = .label
-        navigationBar.scrollEdgeAppearance = scrollEdge
-        navigationBar.standardAppearance = standard
-        navigationBar.compactAppearance = standard
-        if #available(iOS 15.0, *) {
-            navigationBar.compactScrollEdgeAppearance = standard
-        }
-    }
-}
+// MARK: - View Helpers
 
 extension View {
     // Conditionally applies a transform to a view.
@@ -166,7 +232,7 @@ extension View {
         }
     }
 
-    func appTopGradientNavigationBar() -> some View {
-        modifier(AppTopGradientNavigationBarModifier())
+    func glassCard(cornerRadius: CGFloat = 16) -> some View {
+        modifier(GlassCardModifier(cornerRadius: cornerRadius))
     }
 }

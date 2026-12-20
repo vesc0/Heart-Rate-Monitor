@@ -4,11 +4,13 @@ import Charts
 struct HistoryView: View {
     @ObservedObject var vm: HeartRateViewModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
     @State private var selectedEntries = Set<HeartRateEntry.ID>()
     @State private var isSelectionMode = false
     @State private var metricMode: HistoryMetric = .heartRate
     @State private var visibleCount: Int = 20
     @State private var detailedMeasurement: HeartRateEntry? = nil
+    @State private var showChartHelp = false
 
     @State private var monthOffset: Int = 0   // 0 = current month, -1 = previous month
     @State private var selectedDay: Date? = nil
@@ -164,7 +166,7 @@ struct HistoryView: View {
 
     private var filteredMeasurements: [HeartRateEntry] {
         let (start, end) = currentMonthRange
-        let base = vm.log.filter { $0.date >= start && $0.date <= end.addingTimeInterval(24*60*60 - 1) }
+        let base = vm.log.filter { $0.date >= start && $0.date <= end.addingTimeInterval(24 * 60 * 60 - 1) }
         let metricFiltered: [HeartRateEntry] = {
             switch metricMode {
             case .heartRate:
@@ -204,11 +206,14 @@ struct HistoryView: View {
         return fmt.string(from: currentMonthStart)
     }
 
+    private var allFilteredSelected: Bool {
+        !filteredMeasurements.isEmpty && filteredMeasurements.allSatisfy { selectedEntries.contains($0.id) }
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
-                Color(.systemGroupedBackground)
-                    .ignoresSafeArea()
+                AppAmbientBackground()
 
                 Group {
                     if vm.log.isEmpty {
@@ -242,160 +247,128 @@ struct HistoryView: View {
                         }
                     } else {
                         List {
-                        Section {
-                            Picker("Metric", selection: $metricMode) {
-                                Text("Heart Rate").tag(HistoryMetric.heartRate)
-                                Text("Stress").tag(HistoryMetric.stress)
-                            }
-                            .pickerStyle(.segmented)
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
+                            Section {
+                                AccentPillPicker(
+                                    options: HistoryMetric.allCases,
+                                    selection: $metricMode,
+                                    title: \.rawValue
+                                )
+                                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 10, trailing: 16))
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
 
-                            HStack {
-                                Button {
-                                    withAnimation(.easeInOut) {
-                                        monthOffset -= 1
-                                        selectedDay = nil
-                                        updateVisibleCountForFilter(resetToFirstPage: true)
-                                    }
-                                } label: {
-                                    Image(systemName: "chevron.left")
-                                }
-                                .buttonStyle(.plain)
-
-                                Spacer()
-
-                                Text(periodTitle)
-                                    .font(.headline)
-
-                                Spacer()
-
-                                Button {
-                                    withAnimation(.easeInOut) {
-                                        monthOffset = min(0, monthOffset + 1)
-                                        selectedDay = nil
-                                        updateVisibleCountForFilter(resetToFirstPage: true)
-                                    }
-                                } label: {
-                                    Image(systemName: "chevron.right")
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(monthOffset == 0)
-                                .opacity(monthOffset == 0 ? 0.4 : 1)
-                            }
-                            .padding(.top, 4)
-                            .listRowSeparator(.hidden)
-
-                            if hasChartDataForCurrentPeriod {
-                                chartView()
-                                    .frame(height: 240)
-                                    .padding(.bottom, 6)
-                                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                                chartCard
+                                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 16))
                                     .listRowSeparator(.hidden)
-                            } else {
-                                Text("No data in this period.")
-                                    .foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .center)
-                                    .padding(.vertical, 24)
-                                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
-                                    .listRowSeparator(.hidden)
-                            }
-                        } footer: {
-                            if let stats = displayStats {
-                                VStack(spacing: 10) {
-                                    HStack(spacing: 18) {
+                                    .listRowBackground(Color.clear)
+
+                                if let stats = displayStats {
+                                    HStack(spacing: 10) {
                                         statPillLarge(title: "Min", value: stats.min)
                                         statPillLarge(title: "Avg", value: stats.avg)
                                         statPillLarge(title: "Max", value: stats.max)
                                     }
                                     .frame(maxWidth: .infinity)
-                                    .multilineTextAlignment(.center)
+                                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
+                                    .listRowSeparator(.hidden)
+                                    .listRowBackground(Color.clear)
                                 }
-                                .frame(maxWidth: .infinity, alignment: .center)
-                                .padding(.top, 10)
-                                .padding(.bottom, 14)
                             }
-                        }
 
-                        if !pagedLog.isEmpty {
-                            Section {
-                                ForEach(pagedLog) { entry in
-                                    measurementRow(for: entry)
-                                        .padding(.vertical, 14)
-                                        .padding(.horizontal, 16)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .frame(minHeight: 84)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .fill(heartRateBackgroundColor(for: entry.bpm))
-                                        )
-                                        .listRowBackground(Color.clear)
-                                        .contentShape(Rectangle())
-                                        .onTapGesture {
-                                            if isSelectionMode {
-                                                if selectedEntries.contains(entry.id) {
-                                                    selectedEntries.remove(entry.id)
+                            if !pagedLog.isEmpty {
+                                Section {
+                                    ForEach(pagedLog) { entry in
+                                        measurementRow(for: entry)
+                                            .padding(.vertical, 13)
+                                            .padding(.horizontal, 16)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .frame(minHeight: 76)
+                                            .glassCard(cornerRadius: 16)
+                                            .listRowBackground(Color.clear)
+                                            .contentShape(Rectangle())
+                                            .onTapGesture {
+                                                if isSelectionMode {
+                                                    if selectedEntries.contains(entry.id) {
+                                                        selectedEntries.remove(entry.id)
+                                                    } else {
+                                                        selectedEntries.insert(entry.id)
+                                                    }
                                                 } else {
-                                                    selectedEntries.insert(entry.id)
+                                                    detailedMeasurement = entry
                                                 }
-                                            } else {
-                                                detailedMeasurement = entry
                                             }
-                                        }
-                                        .onAppear {
-                                            loadMoreIfNeeded(currentItem: entry)
-                                        }
-                                }
-                            .onDelete { offsets in
-                                let toDelete = Set(offsets.map { pagedLog[$0].id })
-                                vm.deleteEntries(ids: toDelete)
-                                updateVisibleCountForFilter()
-                            }
-                            .listRowSeparator(.hidden)
-                        } header: {
-                            HStack {
-                                Text(measurementsHeaderTitle)
-                                Spacer()
-                                if isSelectionMode {
-                                    Button("Cancel") {
-                                        isSelectionMode = false
-                                        selectedEntries.removeAll()
+                                            .onAppear {
+                                                loadMoreIfNeeded(currentItem: entry)
+                                            }
                                     }
-                                    .buttonStyle(.plain)
-
-                                    Button("Select All") {
-                                        let ids = filteredMeasurements.map(\.id)
-                                        selectedEntries = Set(ids)
-                                    }
-                                    .buttonStyle(.plain)
-
-                                    Button("Delete") {
-                                        vm.deleteEntries(ids: selectedEntries)
-                                        isSelectionMode = false
-                                        selectedEntries.removeAll()
+                                    .onDelete { offsets in
+                                        let toDelete = Set(offsets.map { pagedLog[$0].id })
+                                        vm.deleteEntries(ids: toDelete)
                                         updateVisibleCountForFilter()
                                     }
-                                    .foregroundColor(.red)
-                                    .disabled(selectedEntries.isEmpty)
-                                } else {
-                                    if !filteredMeasurements.isEmpty {
-                                        Button("Select") {
-                                            isSelectionMode = true
+                                    .listRowSeparator(.hidden)
+                                } header: {
+                                    HStack(spacing: 12) {
+                                        Text(measurementsHeaderTitle)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.8)
+                                        Spacer()
+                                        if isSelectionMode {
+                                            Button("Cancel") {
+                                                isSelectionMode = false
+                                                selectedEntries.removeAll()
+                                            }
+                                            .buttonStyle(.plain)
+
+                                            Button(allFilteredSelected ? "Deselect All" : "Select All") {
+                                                if allFilteredSelected {
+                                                    selectedEntries.removeAll()
+                                                } else {
+                                                    selectedEntries = Set(filteredMeasurements.map(\.id))
+                                                }
+                                            }
+                                            .buttonStyle(.plain)
+
+                                            Button("Delete") {
+                                                vm.deleteEntries(ids: selectedEntries)
+                                                isSelectionMode = false
+                                                selectedEntries.removeAll()
+                                                updateVisibleCountForFilter()
+                                            }
+                                            .buttonStyle(.plain)
+                                            .foregroundStyle(selectedEntries.isEmpty ? Color.secondary : Color.red)
+                                            .opacity(selectedEntries.isEmpty ? 0.32 : 1.0)
+                                            .disabled(selectedEntries.isEmpty)
+                                        } else if !filteredMeasurements.isEmpty {
+                                            Button("Select") {
+                                                isSelectionMode = true
+                                            }
+                                            .buttonStyle(.plain)
+                                            .foregroundStyle(AppPalette.accentRed)
                                         }
-                                        .buttonStyle(.plain)
                                     }
+                                    .textCase(nil)
+                                    .font(.footnote.weight(.semibold))
                                 }
+                                .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
                             }
                         }
-                        .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
-                        }
+                        .listStyle(.grouped)
+                        .scrollContentBackground(.hidden)
                     }
-                    .listStyle(.grouped)
-                    .scrollContentBackground(.hidden)
                 }
             }
             .navigationTitle("Stats")
             .navigationBarTitleDisplayMode(.large)
+            .alert(metricMode == .heartRate ? "Heart Rate Chart" : "Stress Chart", isPresented: $showChartHelp) {
+                Button("Done", role: .cancel) {}
+            } message: {
+                if metricMode == .heartRate {
+                    Text("Each capsule shows your daily heart rate range (min to max) with a dot for the daily average. Dashed line = monthly average.\n\nGreen: 60–100 BPM · Yellow: 50–59 or 101–110 · Red: below 50 or above 110.\n\nTap any day to filter measurements.")
+                } else {
+                    Text("Each capsule shows your daily estimated stress range (min to max) with a dot for the daily average. Dashed line = monthly average.\n\nGreen: 0–39% (Low) · Orange: 40–69% (Moderate) · Red: 70–100% (High).\n\nTap any day to filter measurements.")
+                }
+            }
         }
         .sheet(item: $detailedMeasurement) { entry in
             MeasurementDetailView(entry: entry)
@@ -405,13 +378,109 @@ struct HistoryView: View {
             selectedEntries = selectedEntries.filter { id in vm.log.contains(where: { $0.id == id }) }
         }
         .onChange(of: metricMode) { _, _ in
-            monthOffset = 0
             selectedDay = nil
             updateVisibleCountForFilter(resetToFirstPage: true)
         }
     }
-}
 
+    private var chartCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Button {
+                    withAnimation(.easeInOut) {
+                        monthOffset -= 1
+                        selectedDay = nil
+                        updateVisibleCountForFilter(resetToFirstPage: true)
+                    }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Text(periodTitle)
+                    .font(.headline)
+
+                Spacer()
+
+                HStack(spacing: 4) {
+                    Button {
+                        withAnimation(.easeInOut) {
+                            monthOffset = min(0, monthOffset + 1)
+                            selectedDay = nil
+                            updateVisibleCountForFilter(resetToFirstPage: true)
+                        }
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(monthOffset == 0)
+                    .opacity(monthOffset == 0 ? 0.35 : 1)
+
+                    Button {
+                        showChartHelp = true
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("About chart")
+                }
+            }
+
+            HStack(spacing: 14) {
+                if let selectedDay {
+                    Text("Filtered to \(selectedDay.formatted(date: .abbreviated, time: .omitted))")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            self.selectedDay = nil
+                            updateVisibleCountForFilter(resetToFirstPage: true)
+                        }
+                    } label: {
+                        Text("Clear")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.red)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+            .frame(height: 18)
+
+            if hasChartDataForCurrentPeriod {
+                chartView()
+                    .frame(height: 224)
+            } else {
+                Text("No data in this period.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 48)
+                    .contentShape(Rectangle())
+                    .overlay(
+                        ChartInteractionOverlay(
+                            onTap: { _ in },
+                            onSwipeLeft: { navigateMonth(by: 1) },
+                            onSwipeRight: { navigateMonth(by: -1) }
+                        )
+                    )
+            }
+        }
+        .padding(16)
+        .glassCard(cornerRadius: 18)
+    }
 }
 
 private enum HistoryMetric: String, CaseIterable, Identifiable {
@@ -435,18 +504,128 @@ private struct PeriodStats {
 }
 
 private extension HistoryView {
+    // Clean, modern 3-zone chart palette (lighter near normal, deeper further away)
+    static let emeraldLight = (r: 0.24, g: 0.88, b: 0.56)
+    static let emeraldDeep = (r: 0.10, g: 0.72, b: 0.44)
+    static let amberLight = (r: 1.00, g: 0.84, b: 0.30)
+    static let amberDark = (r: 0.84, g: 0.44, b: 0.04)
+    static let roseLight = (r: 1.00, g: 0.38, b: 0.46)
+    static let roseDark = (r: 0.68, g: 0.07, b: 0.16)
+
+    var chartGridColor: Color {
+        colorScheme == .dark
+            ? Color.white.opacity(0.08)
+            : Color.black.opacity(0.08)
+    }
+
+    var avgLineColor: Color {
+        colorScheme == .dark
+            ? Color.white.opacity(0.42)
+            : Color.black.opacity(0.32)
+    }
+
+    func lerpColor(_ a: (r: Double, g: Double, b: Double), _ b: (r: Double, g: Double, b: Double), t: Double) -> Color {
+        let clamped = min(max(t, 0.0), 1.0)
+        return Color(
+            red: a.r + (b.r - a.r) * clamped,
+            green: a.g + (b.g - a.g) * clamped,
+            blue: a.b + (b.b - a.b) * clamped
+        )
+    }
+
+    func zoneColor(for value: Double) -> Color {
+        switch metricMode {
+        case .heartRate:
+            if value >= 60 && value <= 100 {
+                // Normal zone: gentle depth slightly toward edges of 60..100
+                let distFromCenter = abs(value - 80.0) / 20.0
+                return lerpColor(Self.emeraldLight, Self.emeraldDeep, t: distFromCenter * 0.45)
+            } else if value >= 50 && value < 60 {
+                // Darker yellow further below 60 (toward 50)
+                let t = (60.0 - value) / 10.0
+                return lerpColor(Self.amberLight, Self.amberDark, t: t)
+            } else if value > 100 && value <= 110 {
+                // Darker yellow further above 100 (toward 110)
+                let t = (value - 100.0) / 10.0
+                return lerpColor(Self.amberLight, Self.amberDark, t: t)
+            } else if value < 50 {
+                // Darker red further below 50
+                let t = (50.0 - value) / 15.0
+                return lerpColor(Self.roseLight, Self.roseDark, t: t)
+            } else {
+                // Darker red further above 110
+                let t = (value - 110.0) / 35.0
+                return lerpColor(Self.roseLight, Self.roseDark, t: t)
+            }
+        case .stress:
+            if value < 40 {
+                // Normal low-stress zone
+                let t = value / 40.0
+                return lerpColor(Self.emeraldLight, Self.emeraldDeep, t: t * 0.45)
+            } else if value < 70 {
+                // Darker yellow/amber as stress rises from 40 toward 70
+                let t = (value - 40.0) / 30.0
+                return lerpColor(Self.amberLight, Self.amberDark, t: t)
+            } else {
+                // Darker crimson as stress rises from 70 toward 100
+                let t = (value - 70.0) / 30.0
+                return lerpColor(Self.roseLight, Self.roseDark, t: t)
+            }
+        }
+    }
+
+    func multiZoneGradient(min minVal: Int, max maxVal: Int, opacity: Double) -> LinearGradient {
+        let low = Double(minVal)
+        let high = Double(maxVal)
+        let span = max(1.0, high - low)
+
+        let thresholds: [Double] = metricMode == .heartRate
+            ? [50, 60, 100, 110]
+            : [40, 70]
+
+        var locations: [Double] = stride(from: 0.0, through: 1.0, by: 0.05).map { $0 }
+
+        for threshold in thresholds where threshold > low && threshold < high {
+            let loc = (high - threshold) / span
+            let blendHalf = min(0.06, max(0.025, 4.0 / span))
+            locations.append(max(0.0, loc - blendHalf))
+            locations.append(min(1.0, loc + blendHalf))
+        }
+
+        locations.sort()
+
+        let stops: [Gradient.Stop] = locations.map { loc in
+            let value = high - loc * span
+            return .init(color: zoneColor(for: value).opacity(0.95 * opacity), location: loc)
+        }
+
+        return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+    }
+
+    func navigateMonth(by delta: Int) {
+        let target = min(0, monthOffset + delta)
+        guard target != monthOffset else { return }
+        withAnimation(.easeInOut(duration: 0.25)) {
+            monthOffset = target
+            selectedDay = nil
+            updateVisibleCountForFilter(resetToFirstPage: true)
+        }
+    }
+
     func isSelected(_ day: DailyMetricRange) -> Bool {
         guard let s = selectedDay else { return false }
         return calendar.isDate(s, inSameDayAs: day.day)
     }
 
     func toggleSelection(for date: Date) {
-        if let s = selectedDay, calendar.isDate(s, inSameDayAs: date) {
-            selectedDay = nil
-        } else {
-            selectedDay = date
+        withAnimation(.easeInOut(duration: 0.2)) {
+            if let s = selectedDay, calendar.isDate(s, inSameDayAs: date) {
+                selectedDay = nil
+            } else {
+                selectedDay = date
+            }
+            updateVisibleCountForFilter(resetToFirstPage: true)
         }
-        updateVisibleCountForFilter(resetToFirstPage: true)
     }
 
     func updateVisibleCountForFilter(resetToFirstPage: Bool = false) {
@@ -487,20 +666,22 @@ private extension HistoryView {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(spacing: 8))
 
-        return HStack(spacing: 8) {
+        return HStack(spacing: 10) {
             if isSelectionMode {
                 Image(systemName: selectedEntries.contains(entry.id) ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(selectedEntries.contains(entry.id) ? Color.accentColor : Color.gray)
+                    .font(.title3)
+                    .foregroundStyle(selectedEntries.contains(entry.id) ? AppPalette.accentRed : Color.secondary)
             }
 
             layout {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Image(systemName: "heart.fill")
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.red)
                         Text("\(entry.bpm)")
                             .font(.title2.weight(.black))
+                            .monospacedDigit()
                             .foregroundStyle(heartRateValueColor(for: entry.bpm))
                         Text("BPM")
                             .font(.subheadline.weight(.semibold))
@@ -520,12 +701,10 @@ private extension HistoryView {
 
                 VStack {
                     if let state = entry.activityState {
-                        Label {
-                            Text(state.displayName)
-                        } icon: {
+                        HStack(spacing: 5) {
                             Image(systemName: activityStateIcon(for: state))
+                            Text(state.displayName)
                         }
-                        .labelStyle(.titleAndIcon)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(activityStateColor(for: state))
                     }
@@ -550,6 +729,12 @@ private extension HistoryView {
             }
             .lineLimit(1)
             .minimumScaleFactor(0.8)
+
+            if !isSelectionMode {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
         }
     }
 
@@ -563,32 +748,22 @@ private extension HistoryView {
 
     func activityStateColor(for state: MeasurementState) -> Color {
         switch state {
-        case .resting:
-            return .blue
-        case .activity:
-            return .orange
-        case .recovery:
-            return .mint
+        case .resting: return .blue
+        case .activity: return .orange
+        case .recovery: return .mint
         }
     }
 
     func heartRateBandColor(for bpm: Int) -> Color {
         switch bpm {
-        case 60...100:
-            return .green
-        case 50...59, 101...110:
-            return .yellow
-        default:
-            return .red
+        case 60...100: return .green
+        case 50...59, 101...110: return .yellow
+        default: return .red
         }
     }
 
     func heartRateValueColor(for bpm: Int) -> Color {
         heartRateBandColor(for: bpm)
-    }
-
-    func heartRateBackgroundColor(for bpm: Int) -> Color {
-        Color(.secondarySystemGroupedBackground)
     }
 
     var measurementsHeaderTitle: String {
@@ -608,102 +783,9 @@ private extension HistoryView {
 
     var chartXDomain: ClosedRange<Date> {
         let (start, end) = currentMonthRange
-        let left = calendar.date(byAdding: .hour, value: -12, to: start) ?? start
-        let rightPad = calendar.date(byAdding: .hour, value: 60, to: end) ?? end
+        let left = calendar.date(byAdding: .hour, value: -14, to: start) ?? start
+        let rightPad = calendar.date(byAdding: .hour, value: 36, to: end) ?? end
         return left...rightPad
-    }
-
-    @ChartContentBuilder
-    func chartBackgroundZones(_ yDomain: ClosedRange<Double>) -> some ChartContent {
-        switch metricMode {
-        case .heartRate:
-            let low = yDomain.lowerBound
-            let high = yDomain.upperBound
-
-            let lowRedStart = low
-            let lowRedEnd = min(50.0, high)
-            if lowRedEnd > lowRedStart {
-                RectangleMark(
-                    xStart: .value("Start", chartXDomain.lowerBound),
-                    xEnd: .value("End", chartXDomain.upperBound),
-                    yStart: .value("Low red", lowRedStart),
-                    yEnd: .value("Low red top", lowRedEnd)
-                )
-                .foregroundStyle(Color.red.opacity(0.14))
-            }
-
-            let lowYellowStart = max(50.0, low)
-            let lowYellowEnd = min(60.0, high)
-            if lowYellowEnd > lowYellowStart {
-                RectangleMark(
-                    xStart: .value("Start", chartXDomain.lowerBound),
-                    xEnd: .value("End", chartXDomain.upperBound),
-                    yStart: .value("Low yellow", lowYellowStart),
-                    yEnd: .value("Low yellow top", lowYellowEnd)
-                )
-                .foregroundStyle(Color.yellow.opacity(0.14))
-            }
-
-            let greenStart = max(60.0, low)
-            let greenEnd = min(100.0, high)
-            if greenEnd > greenStart {
-                RectangleMark(
-                    xStart: .value("Start", chartXDomain.lowerBound),
-                    xEnd: .value("End", chartXDomain.upperBound),
-                    yStart: .value("Green", greenStart),
-                    yEnd: .value("Green top", greenEnd)
-                )
-                .foregroundStyle(Color.green.opacity(0.14))
-            }
-
-            let highYellowStart = max(100.0, low)
-            let highYellowEnd = min(110.0, high)
-            if highYellowEnd > highYellowStart {
-                RectangleMark(
-                    xStart: .value("Start", chartXDomain.lowerBound),
-                    xEnd: .value("End", chartXDomain.upperBound),
-                    yStart: .value("High yellow", highYellowStart),
-                    yEnd: .value("High yellow top", highYellowEnd)
-                )
-                .foregroundStyle(Color.yellow.opacity(0.14))
-            }
-
-            let highRedStart = max(110.0, low)
-            let highRedEnd = high
-            if highRedEnd > highRedStart {
-                RectangleMark(
-                    xStart: .value("Start", chartXDomain.lowerBound),
-                    xEnd: .value("End", chartXDomain.upperBound),
-                    yStart: .value("High red", highRedStart),
-                    yEnd: .value("High red top", highRedEnd)
-                )
-                .foregroundStyle(Color.red.opacity(0.14))
-            }
-        case .stress:
-            RectangleMark(
-                xStart: .value("Start", chartXDomain.lowerBound),
-                xEnd: .value("End", chartXDomain.upperBound),
-                yStart: .value("Green", 0),
-                yEnd: .value("Green top", 40)
-            )
-            .foregroundStyle(Color.green.opacity(0.14))
-
-            RectangleMark(
-                xStart: .value("Start", chartXDomain.lowerBound),
-                xEnd: .value("End", chartXDomain.upperBound),
-                yStart: .value("Yellow", 40),
-                yEnd: .value("Yellow top", 70)
-            )
-            .foregroundStyle(Color.yellow.opacity(0.14))
-
-            RectangleMark(
-                xStart: .value("Start", chartXDomain.lowerBound),
-                xEnd: .value("End", chartXDomain.upperBound),
-                yStart: .value("Red", 70),
-                yEnd: .value("Red top", 100)
-            )
-            .foregroundStyle(Color.red.opacity(0.14))
-        }
     }
 
     @ViewBuilder
@@ -713,23 +795,55 @@ private extension HistoryView {
         let minDataValue = Double(chartData.map(\.min).min() ?? 50)
         let maxDataValue = Double(chartData.map(\.max).max() ?? 100)
 
-        let heartRateLowerDynamic = floor((minDataValue - 6.0) / 5.0) * 5.0
+        let heartRateLowerDynamic = floor((minDataValue - 8.0) / 5.0) * 5.0
         let heartRateUpperDynamic = ceil((maxDataValue + 8.0) / 5.0) * 5.0
-        let heartRateLower = min(40.0, heartRateLowerDynamic)
-        let heartRateUpper = max(120.0, heartRateUpperDynamic)
+        let heartRateLower = min(45.0, heartRateLowerDynamic)
+        let heartRateUpper = max(115.0, heartRateUpperDynamic)
         let heartRateDomain: ClosedRange<Double> = heartRateLower...heartRateUpper
         let stressDomain: ClosedRange<Double> = 0...100
 
+        let monthAverage = monthStats?.avg
+
         Chart {
-            chartBackgroundZones(metricMode == .heartRate ? heartRateDomain : stressDomain)
+            if let monthAverage {
+                RuleMark(y: .value("Monthly Average", Double(monthAverage)))
+                    .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 4]))
+                    .foregroundStyle(avgLineColor)
+                    .accessibilityHidden(true)
+            }
 
             ForEach(chartData) { day in
-                ChartBar(
-                    day: day,
-                    isSelected: isSelected(day),
-                    hasSelection: selectedDay != nil,
-                    labelProvider: { dayLabel(for: day.day) }
-                )
+                let selected = isSelected(day)
+                let alpha: Double = selectedDay == nil ? 1.0 : (selected ? 1.0 : 0.28)
+                let barWidth: CGFloat = selected ? 10 : 6.5
+
+                if day.min == day.max {
+                    PointMark(
+                        x: .value("Day", day.day),
+                        y: .value("Avg", Double(day.avg))
+                    )
+                    .symbolSize(selected ? 76 : 44)
+                    .foregroundStyle(zoneColor(for: Double(day.avg)).opacity(alpha))
+                    .accessibilityLabel(Text("\(dayLabel(for: day.day)): \(day.avg) \(valueUnitLabel)"))
+                } else {
+                    RuleMark(
+                        x: .value("Day", day.day),
+                        yStart: .value("Min", Double(day.min)),
+                        yEnd: .value("Max", Double(day.max))
+                    )
+                    .foregroundStyle(multiZoneGradient(min: day.min, max: day.max, opacity: alpha))
+                    .lineStyle(StrokeStyle(lineWidth: barWidth, lineCap: .round))
+                    .accessibilityLabel(Text("\(dayLabel(for: day.day)): \(day.min)–\(day.max) \(valueUnitLabel)"))
+
+                    // Middle average dot
+                    PointMark(
+                        x: .value("Day", day.day),
+                        y: .value("Avg", Double(day.avg))
+                    )
+                    .symbolSize(selected ? 40 : 20)
+                    .foregroundStyle(Color.white.opacity(0.95 * alpha))
+                    .accessibilityHidden(true)
+                }
             }
         }
         .chartXScale(domain: chartXDomain)
@@ -739,42 +853,56 @@ private extension HistoryView {
         }
         .chartYAxis {
             if metricMode == .stress {
-                AxisMarks(position: .trailing, values: [0.0, 40.0, 70.0, 100.0])
+                AxisMarks(position: .trailing, values: [0.0, 40.0, 70.0, 100.0]) { value in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1))
+                        .foregroundStyle(chartGridColor)
+                    if let pct = value.as(Double.self) {
+                        AxisValueLabel {
+                            Text("\(Int(pct))%")
+                                .font(.caption2)
+                                .monospacedDigit()
+                        }
+                    }
+                }
             } else {
-                AxisMarks(position: .trailing)
+                AxisMarks(position: .trailing) {
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1))
+                        .foregroundStyle(chartGridColor)
+                    AxisValueLabel()
+                }
             }
-        }
-        .chartPlotStyle { plotArea in
-            plotArea
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .chartOverlay { proxy in
             GeometryReader { _ in
                 Color.clear
                     .allowsHitTesting(false)
                     .background(
-                        TapCatcher { location in
-                            guard let tappedDate: Date = proxy.value(atX: location.x) else { return }
-                            let dayStart = calendar.startOfDay(for: tappedDate)
-                            guard let dayData = dailyRangesForCurrentMonth.first(where: { calendar.isDate($0.day, inSameDayAs: dayStart) }) else { return }
-                            guard let dayX: CGFloat = proxy.position(forX: dayData.day) else { return }
+                        ChartInteractionOverlay(
+                            onTap: { location in
+                                guard let tappedDate: Date = proxy.value(atX: location.x) else { return }
+                                let dayStart = calendar.startOfDay(for: tappedDate)
+                                guard let dayData = dailyRangesForCurrentMonth.first(where: { calendar.isDate($0.day, inSameDayAs: dayStart) }) else { return }
+                                guard let dayX: CGFloat = proxy.position(forX: dayData.day) else { return }
 
-                            let dx = abs(dayX - location.x)
-                            let xHitSlop: CGFloat = 18
-                            guard dx <= xHitSlop else { return }
+                                let dx = abs(dayX - location.x)
+                                let xHitSlop: CGFloat = 18
+                                guard dx <= xHitSlop else { return }
 
-                            guard
-                                let yMin: CGFloat = proxy.position(forY: Double(dayData.min)),
-                                let yMax: CGFloat = proxy.position(forY: Double(dayData.max))
-                            else { return }
-                            let yLow = min(yMin, yMax)
-                            let yHigh = max(yMin, yMax)
-                            let yPadding: CGFloat = 14
-                            let yHit = (location.y >= (yLow - yPadding)) && (location.y <= (yHigh + yPadding))
-                            guard yHit else { return }
+                                guard
+                                    let yMin: CGFloat = proxy.position(forY: Double(dayData.min)),
+                                    let yMax: CGFloat = proxy.position(forY: Double(dayData.max))
+                                else { return }
+                                let yLow = min(yMin, yMax)
+                                let yHigh = max(yMin, yMax)
+                                let yPadding: CGFloat = 18
+                                let yHit = (location.y >= (yLow - yPadding)) && (location.y <= (yHigh + yPadding))
+                                guard yHit else { return }
 
-                            toggleSelection(for: dayData.day)
-                        }
+                                toggleSelection(for: dayData.day)
+                            },
+                            onSwipeLeft: { navigateMonth(by: 1) },
+                            onSwipeRight: { navigateMonth(by: -1) }
+                        )
                     )
             }
         }
@@ -783,8 +911,8 @@ private extension HistoryView {
     @AxisContentBuilder
     func monthlyXAxis() -> some AxisContent {
         AxisMarks(values: monthlyTickDays) { value in
-            AxisGridLine()
-            AxisTick()
+            AxisGridLine(stroke: StrokeStyle(lineWidth: 1))
+                .foregroundStyle(chartGridColor)
             if let dateValue: Date = value.as(Date.self) {
                 let d = calendar.component(.day, from: dateValue)
                 AxisValueLabel("\(d)")
@@ -794,27 +922,31 @@ private extension HistoryView {
 
     @ViewBuilder
     func statPillLarge(title: String, value: Int) -> some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 4) {
             Text(title.uppercased())
-                .font(.caption.weight(.bold))
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text("\(value)")
-                    .font(.title3.weight(.black))
-                    .monospacedDigit()
-                    .foregroundStyle(metricValueColor(for: value))
-                    .frame(width: 42, alignment: .trailing)
-                Text(valueUnitLabel)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(.secondary)
+            HStack(alignment: .center, spacing: 5) {
+                Image(systemName: metricMode == .heartRate ? "heart.fill" : "brain.head.profile")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(metricMode == .heartRate ? .red : metricValueColor(for: value))
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text("\(value)")
+                        .font(.title3.weight(.black))
+                        .monospacedDigit()
+                        .foregroundStyle(metricValueColor(for: value))
+                    Text(valueUnitLabel)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
         }
         .padding(.vertical, 10)
-        .padding(.horizontal, 14)
-        .frame(width: 116)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
-        )
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity)
+        .glassCard(cornerRadius: 14)
     }
 
     func metricValueColor(for value: Int) -> Color {
@@ -823,61 +955,60 @@ private extension HistoryView {
             return heartRateBandColor(for: value)
         case .stress:
             if value >= 70 { return .red }
-            if value >= 40 { return .yellow }
+            if value >= 40 { return .orange }
             return .green
         }
     }
 }
 
-private struct ChartBar: ChartContent {
-    let day: DailyMetricRange
-    let isSelected: Bool
-    let hasSelection: Bool
-    let labelProvider: () -> String
-
-    var body: some ChartContent {
-        let width: CGFloat = isSelected ? 18 : 6
-        let color: Color = isSelected ? .red : Color.red.opacity(0.85)
-        let alpha: Double = hasSelection ? (isSelected ? 1.0 : 0.35) : 1.0
-
-        RuleMark(
-            x: .value("Day", day.day),
-            yStart: .value("Min", day.min),
-            yEnd: .value("Max", day.max)
-        )
-        .foregroundStyle(color)
-        .lineStyle(StrokeStyle(lineWidth: width, lineCap: .round))
-        .opacity(alpha)
-        .accessibilityLabel(Text("\(labelProvider()): \(day.min)–\(day.max)"))
-    }
-}
-
-private struct TapCatcher: UIViewRepresentable {
+private struct ChartInteractionOverlay: UIViewRepresentable {
     var onTap: (CGPoint) -> Void
+    var onSwipeLeft: () -> Void
+    var onSwipeRight: () -> Void
 
-    func makeUIView(context: Context) -> PassThroughTapView {
-        let view = PassThroughTapView()
+    func makeUIView(context: Context) -> PassThroughChartView {
+        let view = PassThroughChartView()
         view.onTap = onTap
+        view.onSwipeLeft = onSwipeLeft
+        view.onSwipeRight = onSwipeRight
         return view
     }
 
-    func updateUIView(_ uiView: PassThroughTapView, context: Context) {
+    func updateUIView(_ uiView: PassThroughChartView, context: Context) {
         uiView.onTap = onTap
+        uiView.onSwipeLeft = onSwipeLeft
+        uiView.onSwipeRight = onSwipeRight
     }
 }
 
-private final class PassThroughTapView: UIView {
+private final class PassThroughChartView: UIView {
     var onTap: ((CGPoint) -> Void)?
+    var onSwipeLeft: (() -> Void)?
+    var onSwipeRight: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
+        isUserInteractionEnabled = true
+
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
-        addGestureRecognizer(tap)
         tap.cancelsTouchesInView = false
         tap.delaysTouchesBegan = false
         tap.delaysTouchesEnded = false
-        isUserInteractionEnabled = true
+        addGestureRecognizer(tap)
+
+        let swipeLeft = UISwipeGestureRecognizer(target: self, action: #selector(handleSwipeLeft))
+        swipeLeft.direction = .left
+        swipeLeft.cancelsTouchesInView = false
+        addGestureRecognizer(swipeLeft)
+
+        let swipeRight = UISwipeGestureRecognizer(target: self, action: #selector(handleSwipeRight))
+        swipeRight.direction = .right
+        swipeRight.cancelsTouchesInView = false
+        addGestureRecognizer(swipeRight)
+
+        tap.require(toFail: swipeLeft)
+        tap.require(toFail: swipeRight)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -885,6 +1016,14 @@ private final class PassThroughTapView: UIView {
     @objc private func handleTap(_ gr: UITapGestureRecognizer) {
         let point = gr.location(in: self)
         onTap?(point)
+    }
+
+    @objc private func handleSwipeLeft() {
+        onSwipeLeft?()
+    }
+
+    @objc private func handleSwipeRight() {
+        onSwipeRight?()
     }
 }
 
@@ -894,82 +1033,173 @@ private struct MeasurementDetailView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    VStack(alignment: .center, spacing: 16) {
-                        Image(systemName: "heart.fill")
-                            .font(.system(size: 64))
-                            .foregroundStyle(.red)
-                        
-                        HStack(alignment: .firstTextBaseline) {
-                            Text("\(entry.bpm)")
-                                .font(.system(size: 80, weight: .black, design: .rounded))
-                                .foregroundStyle(heartRateValueColor(for: entry.bpm))
-                            Text("BPM")
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 32)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        // Compact inline heart rate + stress summary header
+                        HStack(spacing: 12) {
+                            HStack(alignment: .center, spacing: 8) {
+                                Image(systemName: "heart.fill")
+                                    .font(.title2.weight(.bold))
+                                    .foregroundStyle(.red)
+                                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                    Text("\(entry.bpm)")
+                                        .font(.system(size: 34, weight: .black, design: .rounded))
+                                        .monospacedDigit()
+                                        .foregroundStyle(heartRateValueColor(for: entry.bpm))
+                                    Text("BPM")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
 
-                Section("Details") {
-                    HStack {
-                        Label("Date", systemImage: "calendar")
-                        Spacer()
-                        Text(entry.date, format: .dateTime.month(.wide).day().year())
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Label("Time", systemImage: "clock")
-                        Spacer()
-                        Text(entry.date, style: .time)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let state = entry.activityState {
-                        HStack {
-                            Label("Activity", systemImage: activityStateIcon(for: state))
                             Spacer()
-                            Text(state.displayName)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(activityStateColor(for: state))
+
+                            if let stress = entry.stressLevel {
+                                let band = entry.stressEstimate?.band ?? StressBand(percentage: Double(stress))
+                                let pctText: String = {
+                                    if let estimate = entry.stressEstimate {
+                                        return (estimate.percentage / 100).formatted(.percent.precision(.fractionLength(0...1)))
+                                    }
+                                    return (Double(stress) / 100).formatted(.percent.precision(.fractionLength(0)))
+                                }()
+
+                                HStack(spacing: 5) {
+                                    Image(systemName: "brain.head.profile")
+                                        .font(.caption.weight(.semibold))
+                                    Text("\(band.rawValue) · \(pctText)")
+                                        .font(.caption.weight(.semibold))
+                                        .monospacedDigit()
+                                }
+                                .foregroundStyle(band.color)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(band.color.opacity(0.14), in: Capsule())
+                            }
                         }
-                    }
-                    if let stress = entry.stressLevel {
-                        HStack {
-                            Label("Stress Level", systemImage: "brain.head.profile")
-                            Spacer()
-                            if let estimate = entry.stressEstimate {
-                                Text(estimate.percentage / 100, format: .percent.precision(.fractionLength(0...1)))
-                                    .fontWeight(.medium)
-                                    .foregroundStyle(estimate.band.color)
-                            } else {
-                                Text(Double(stress) / 100, format: .percent.precision(.fractionLength(0)))
-                                    .fontWeight(.medium)
-                                    .foregroundStyle(StressBand(percentage: Double(stress)).color)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 14)
+                        .glassCard(cornerRadius: 16)
+
+                        // Details card
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("DETAILS")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.leading, 4)
+
+                            VStack(spacing: 0) {
+                                detailRow(title: "Date", systemImage: "calendar") {
+                                    Text(entry.date, format: .dateTime.month(.wide).day().year())
+                                        .foregroundStyle(.secondary)
+                                }
+                                Divider().padding(.leading, 16)
+                                detailRow(title: "Time", systemImage: "clock") {
+                                    Text(entry.date, style: .time)
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let state = entry.activityState {
+                                    Divider().padding(.leading, 16)
+                                    detailRow(title: "Activity", systemImage: activityStateIcon(for: state)) {
+                                        Text(state.displayName)
+                                            .fontWeight(.semibold)
+                                            .foregroundStyle(activityStateColor(for: state))
+                                    }
+                                }
+                            }
+                            .glassCard(cornerRadius: 16)
+                        }
+
+                        // Stress Insights card
+                        if let estimate = entry.stressEstimate {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("STRESS INSIGHTS")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.leading, 4)
+
+                                StressExplanationView(
+                                    estimate: estimate,
+                                    explanation: entry.stressExplanation,
+                                    onSHAPExpanded: {
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                                            withAnimation(.easeInOut(duration: 0.3)) {
+                                                proxy.scrollTo("shapDetailsBottom", anchor: .bottom)
+                                            }
+                                        }
+                                    }
+                                )
+                                .padding(16)
+                                .glassCard(cornerRadius: 16)
+                            }
+                        } else if let stress = entry.stressLevel {
+                            let fallbackEstimate = StressEstimate(
+                                probability: Double(stress) / 100.0,
+                                baseline: 0.5,
+                                contributions: []
+                            )
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("STRESS INSIGHTS")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.leading, 4)
+
+                                StressExplanationView(
+                                    estimate: fallbackEstimate,
+                                    explanation: entry.stressExplanation
+                                )
+                                .padding(16)
+                                .glassCard(cornerRadius: 16)
+                            }
+                        } else if let explanation = entry.stressExplanation {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("SAVED EXPLANATION")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.leading, 4)
+
+                                Text(explanation)
+                                    .padding(16)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .glassCard(cornerRadius: 16)
                             }
                         }
                     }
-                }
-
-                if let estimate = entry.stressEstimate {
-                    Section("Stress Explanation") {
-                        StressExplanationView(estimate: estimate, explanation: entry.stressExplanation)
-                    }
-                } else if let explanation = entry.stressExplanation {
-                    Section("Saved Explanation") {
-                        Text(explanation)
-                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: 520)
+                    .frame(maxWidth: .infinity, alignment: .top)
                 }
             }
+            .background(AppAmbientBackground())
             .navigationTitle("Measurement Details")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .foregroundStyle(.primary)
+                    }
+                    .tint(.primary)
+                    .accessibilityLabel("Close")
+                }
+            }
         }
     }
-    
+
+    private func detailRow<Trailing: View>(title: String, systemImage: String, @ViewBuilder trailing: () -> Trailing) -> some View {
+        HStack {
+            Label(title, systemImage: systemImage)
+                .foregroundStyle(.primary)
+            Spacer()
+            trailing()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
     private func activityStateIcon(for state: MeasurementState) -> String {
         switch state {
         case .resting: return "bed.double.fill"
@@ -980,23 +1210,17 @@ private struct MeasurementDetailView: View {
 
     private func activityStateColor(for state: MeasurementState) -> Color {
         switch state {
-        case .resting:
-            return .blue
-        case .activity:
-            return .orange
-        case .recovery:
-            return .mint
+        case .resting: return .blue
+        case .activity: return .orange
+        case .recovery: return .mint
         }
     }
 
     private func heartRateValueColor(for bpm: Int) -> Color {
         switch bpm {
-        case 60...100:
-            return .green
-        case 50...59, 101...110:
-            return .yellow
-        default:
-            return .red
+        case 60...100: return .green
+        case 50...59, 101...110: return .yellow
+        default: return .red
         }
     }
 }

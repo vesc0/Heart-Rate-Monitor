@@ -18,10 +18,10 @@ enum AppleIntelligenceExplanation {
 
         let session = LanguageModelSession(model: model) {
             """
-            Explain in plain English how the supplied heart rate measures affected a model estimate.
-            Write one or two short sentences. Use only the supplied definitions and directions.
-            Discuss effects on the estimate. Avoid claims about what caused the person's stress,
-            any new scores, diagnoses, and advice. Write plain text without headings or lists.
+            Explain in friendly, everyday English how the supplied heart rate variability signals affected a wellness stress estimate.
+            Write one or two short sentences that an average person can easily understand, avoiding technical jargon.
+            Use only the supplied definitions and directions. Avoid claims about what caused the person's stress,
+            any new scores, diagnoses, and medical advice. Write plain text without headings or lists.
             """
         }
 
