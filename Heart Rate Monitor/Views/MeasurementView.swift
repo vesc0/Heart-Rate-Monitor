@@ -1,10 +1,3 @@
-//
-//  MeasurementView.swift
-//  Heart Rate Monitor
-//
-//  Created by Vesco on 3/3/26.
-//
-
 import SwiftUI
 import UIKit
 
@@ -14,9 +7,9 @@ enum MeasurementCategory: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-enum HeartRateMode: String, CaseIterable, Identifiable {
-    case tap = "Tap"
+enum MeasurementInputMode: String, CaseIterable, Identifiable {
     case camera = "Camera"
+    case tap = "Tap"
     var id: String { rawValue }
 }
 
@@ -24,85 +17,113 @@ struct MeasurementView: View {
     @ObservedObject var vm: HeartRateViewModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("enableTapMeasurement") private var enableTapMeasurement = false
     @State private var category: MeasurementCategory = .heartRate
-    @State private var heartRateMode: HeartRateMode = .camera
+    @State private var heartRateMode: MeasurementInputMode = .camera
+    @State private var stressMode: MeasurementInputMode = .camera
     @StateObject private var autoVM = AutoHeartRateViewModel()
     @StateObject private var stressVM = StressViewModel()
+    @StateObject private var tapStressVM = TapStressViewModel()
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("Type", selection: $category) {
-                    ForEach(MeasurementCategory.allCases) { item in
-                        Text(item.rawValue).tag(item)
-                    }
-                }
-                .pickerStyle(.segmented)
+                AccentPillPicker(
+                    options: MeasurementCategory.allCases,
+                    selection: $category,
+                    title: \.rawValue
+                )
                 .padding(.horizontal)
                 .padding(.top, 8)
                 .padding(.bottom, 4)
 
-                // Measurement content
                 Group {
                     switch category {
                     case .heartRate:
-                        VStack(spacing: 0) {
+                        if enableTapMeasurement {
                             TabView(selection: $heartRateMode) {
-                                TapContentView(vm: vm) {
-                                    stopCameraMeasurementIfNeeded()
-                                }
-                                    .tag(HeartRateMode.tap)
-
                                 CameraContentView(vm: vm, autoVM: autoVM) {
-                                    stopTapMeasurementIfNeeded()
+                                    stopTapHeartRateIfNeeded()
                                 }
-                                    .tag(HeartRateMode.camera)
+                                .tag(MeasurementInputMode.camera)
+
+                                TapContentView(vm: vm) {
+                                    stopCameraHeartRateIfNeeded()
+                                }
+                                .tag(MeasurementInputMode.tap)
                             }
                             .tabViewStyle(.page(indexDisplayMode: .always))
                             .indexViewStyle(.page(backgroundDisplayMode: .always))
-                            .onAppear {
-                                applyPageIndicatorColors()
-                            }
-                            .onChange(of: colorScheme) { _, _ in
-                                applyPageIndicatorColors()
-                            }
+                            .onAppear { applyPageIndicatorColors() }
+                            .onChange(of: colorScheme) { _, _ in applyPageIndicatorColors() }
                             .onChange(of: heartRateMode) { _, newMode in
                                 switch newMode {
-                                case .tap:
-                                    stopCameraMeasurementIfNeeded()
-                                case .camera:
-                                    stopTapMeasurementIfNeeded()
+                                case .tap: stopCameraHeartRateIfNeeded()
+                                case .camera: stopTapHeartRateIfNeeded()
                                 }
+                            }
+                        } else {
+                            CameraContentView(vm: vm, autoVM: autoVM) {
+                                stopTapHeartRateIfNeeded()
                             }
                         }
                     case .stress:
-                        StressContentView(vm: vm, stressVM: stressVM) {
-                            stopHeartRateMeasurementsIfNeeded()
+                        if enableTapMeasurement {
+                            TabView(selection: $stressMode) {
+                                StressContentView(vm: vm, stressVM: stressVM) {
+                                    stopHeartRateMeasurementsIfNeeded()
+                                    stopTapStressIfNeeded()
+                                }
+                                .tag(MeasurementInputMode.camera)
+
+                                TapStressContentView(vm: vm, tapStressVM: tapStressVM) {
+                                    stopHeartRateMeasurementsIfNeeded()
+                                    stopCameraStressIfNeeded()
+                                }
+                                .tag(MeasurementInputMode.tap)
+                            }
+                            .tabViewStyle(.page(indexDisplayMode: .always))
+                            .indexViewStyle(.page(backgroundDisplayMode: .always))
+                            .onAppear { applyPageIndicatorColors() }
+                            .onChange(of: colorScheme) { _, _ in applyPageIndicatorColors() }
+                            .onChange(of: stressMode) { _, newMode in
+                                switch newMode {
+                                case .tap: stopCameraStressIfNeeded()
+                                case .camera: stopTapStressIfNeeded()
+                                }
+                            }
+                        } else {
+                            StressContentView(vm: vm, stressVM: stressVM) {
+                                stopHeartRateMeasurementsIfNeeded()
+                                stopTapStressIfNeeded()
+                            }
                         }
                     }
                 }
                 .frame(maxHeight: .infinity)
             }
+            .background(AppAmbientBackground())
             .navigationTitle("Measure")
             .navigationBarTitleDisplayMode(.large)
+            .onChange(of: enableTapMeasurement) { _, enabled in
+                if !enabled {
+                    stopTapHeartRateIfNeeded()
+                    stopTapStressIfNeeded()
+                    heartRateMode = .camera
+                    stressMode = .camera
+                }
+            }
             .onChange(of: category) { _, newCategory in
                 switch newCategory {
-                case .heartRate:
-                    stopStressMeasurementIfNeeded()
-                case .stress:
-                    stopHeartRateMeasurementsIfNeeded()
+                case .heartRate: stopStressMeasurementsIfNeeded()
+                case .stress: stopHeartRateMeasurementsIfNeeded()
                 }
             }
             .onChange(of: scenePhase) { _, newPhase in
-                if newPhase != .active {
-                    stopAllMeasurementsIfNeeded()
-                }
+                if newPhase != .active { stopAllMeasurementsIfNeeded() }
             }
-            .onDisappear {
-                stopAllMeasurementsIfNeeded()
-            }
+            .onDisappear { stopAllMeasurementsIfNeeded() }
         }
-        .appTopGradientNavigationBar()
     }
 
     private func applyPageIndicatorColors() {
@@ -115,49 +136,49 @@ struct MeasurementView: View {
         }
     }
 
-    private func stopTapMeasurementIfNeeded() {
-        if vm.phase == .measuring {
-            vm.stopSession()
-        }
+    private func stopTapHeartRateIfNeeded() {
+        if vm.phase == .measuring { vm.stopSession() }
     }
 
-    private func stopCameraMeasurementIfNeeded() {
-        if autoVM.phase == .measuring {
-            autoVM.stopSessionEarly()
-        }
+    private func stopCameraHeartRateIfNeeded() {
+        if autoVM.phase == .measuring { autoVM.stopSessionEarly() }
     }
 
-    private func stopStressMeasurementIfNeeded() {
-        if stressVM.phase == .measuring {
-            stressVM.stopSessionEarly()
-        }
+    private func stopCameraStressIfNeeded() {
+        if stressVM.phase == .measuring { stressVM.stopSessionEarly() }
+    }
+
+    private func stopTapStressIfNeeded() {
+        if tapStressVM.phase == .measuring { tapStressVM.stopSession() }
     }
 
     private func stopHeartRateMeasurementsIfNeeded() {
-        stopTapMeasurementIfNeeded()
-        stopCameraMeasurementIfNeeded()
+        stopTapHeartRateIfNeeded()
+        stopCameraHeartRateIfNeeded()
+    }
+
+    private func stopStressMeasurementsIfNeeded() {
+        stopCameraStressIfNeeded()
+        stopTapStressIfNeeded()
     }
 
     private func stopAllMeasurementsIfNeeded() {
         stopHeartRateMeasurementsIfNeeded()
-        stopStressMeasurementIfNeeded()
+        stopStressMeasurementsIfNeeded()
     }
 }
 
-// MARK: - Stress Measurement Content
+// MARK: - Stress Measurement Content (Camera)
 
 private struct StressContentView: View {
     @ObservedObject var vm: HeartRateViewModel
-    @EnvironmentObject private var auth: AuthViewModel
     @ObservedObject var stressVM: StressViewModel
+    @AppStorage("enableTapMeasurement") private var enableTapMeasurement = false
     @State private var selectedState: MeasurementState? = nil
     let onStart: () -> Void
 
     private var totalForCurrentPhase: Int {
-        switch stressVM.phase {
-        case .measuring: return 60
-        default: return 0
-        }
+        stressVM.phase == .measuring ? 60 : 0
     }
 
     var body: some View {
@@ -167,14 +188,14 @@ private struct StressContentView: View {
                     VStack(spacing: 16) {
                         Image(systemName: "brain.head.profile")
                             .font(.system(size: 48))
-                            .foregroundStyle(.red.opacity(0.8))
+                            .foregroundStyle(.red.opacity(0.85))
                             .padding(.bottom, 4)
 
                         Text("Stress Measurement")
                             .font(.title2)
                             .fontWeight(.bold)
 
-                        Text("Place your fingertip over the camera and keep it still for 60 seconds. The app will analyse your heart-rate variability and predict whether you are stressed.")
+                        Text("Place your fingertip over the camera and keep it still for 60 seconds. The app analyzes your heart-rate variability to estimate stress.")
                             .multilineTextAlignment(.center)
                             .foregroundColor(.secondary)
                             .padding(.horizontal)
@@ -184,10 +205,13 @@ private struct StressContentView: View {
                             stressVM.startSession()
                         } label: {
                             Label("Start Stress Session", systemImage: "play.fill")
-                                .measurementPrimaryButtonStyle()
+                                .fontWeight(.semibold)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
                         }
-                        .buttonStyle(.plain)
-                        .padding(.horizontal, 64)
+                        .buttonStyle(.glassProminent)
+                        .tint(.red)
+                        .padding(.horizontal, 56)
                         .padding(.top, 8)
                     }
                     .frame(maxHeight: .infinity, alignment: .center)
@@ -212,83 +236,95 @@ private struct StressContentView: View {
                             )
                         }
 
-                        if stressVM.canShowBPM, let bpm = stressVM.currentBPM {
-                            Text("\(bpm) BPM")
-                                .font(.system(size: 42, weight: .bold))
-                        } else {
-                            Text("Calibrating… keep fingertip on camera")
-                                .foregroundColor(.secondary)
+                        Group {
+                            if let error = stressVM.errorMessage {
+                                Text(error)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal)
+                            } else if stressVM.canShowBPM, let bpm = stressVM.currentBPM {
+                                Text("\(bpm) BPM")
+                                    .font(.system(size: 42, weight: .bold, design: .rounded))
+                                    .monospacedDigit()
+                            } else {
+                                Text("Calibrating… keep fingertip on camera")
+                                    .foregroundColor(.secondary)
+                            }
                         }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 68, alignment: .top)
 
                         Spacer()
                     }
 
                 } else if stressVM.phase == .finished {
-                    ScrollView {
-                        VStack(spacing: 20) {
-                        if let bpm = stressVM.currentBPM {
-                            Text("Heart Rate: \(bpm) BPM")
-                                .font(.title3)
-                                .foregroundColor(.secondary)
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(spacing: 20) {
+                                if let bpm = stressVM.currentBPM {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "heart.fill")
+                                            .foregroundStyle(.red)
+                                        Text("\(bpm) BPM")
+                                            .font(.title3.weight(.semibold))
+                                            .monospacedDigit()
+                                    }
+                                    .foregroundStyle(.secondary)
+                                }
 
-                            MeasurementStatePromptCard(
-                                bpm: bpm,
-                                selectedState: $selectedState
-                            )
-                        }
+                                if stressVM.isPredicting {
+                                    ProgressView("Analyzing…")
+                                } else if let result = stressVM.stressResult {
+                                    let pct = result.stressLevelPct
+                                    let band = BackendStressBand(percentage: pct)
+                                    VStack(spacing: 4) {
+                                        Text(pct / 100, format: .percent.precision(.fractionLength(0...1)))
+                                            .font(.system(size: 48, weight: .bold, design: .rounded))
+                                            .foregroundStyle(band.color)
+                                        Text("\(band.rawValue) estimated stress")
+                                            .font(.title3.weight(.semibold))
+                                    }
 
-                        if stressVM.isPredicting {
-                            ProgressView("Analyzing…")
-                        } else if let result = stressVM.stressResult {
-                            let pct = result.stressLevelPct
-                            let color: Color = pct >= 70 ? .red : pct >= 40 ? .orange : .green
-                            let icon = pct >= 50 ? "exclamationmark.triangle.fill" : "checkmark.seal.fill"
-
-                            Image(systemName: icon)
-                                .font(.system(size: 56))
-                                .foregroundColor(color)
-
-                            Text(String(format: "%.0f%%", pct))
-                                .font(.system(size: 48, weight: .bold))
-                                .foregroundColor(color)
-
-                            Text(pct >= 70 ? "High Stress" : pct >= 40 ? "Moderate Stress" : "Low Stress")
-                                .font(.title3)
-                                .foregroundColor(color)
-                                
-                            if let explanation = result.explanation {
-                                Text(explanation)
-                                    .font(.callout)
-                                    .foregroundColor(.secondary)
-                                    .multilineTextAlignment(.leading)
-                                    .padding(16)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .fill(Color(.secondarySystemBackground))
+                                    BackendStressInsightsView(
+                                        percentage: pct,
+                                        explanation: result.explanation,
+                                        onAnalysisExpanded: {
+                                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                                                withAnimation(.easeInOut(duration: 0.3)) {
+                                                    proxy.scrollTo("stressInsightsBottom", anchor: .bottom)
+                                                }
+                                            }
+                                        }
                                     )
-                                    .padding(.horizontal, 24)
-                            }
-                        } else if let predictionError = stressVM.errorMessage,
-                                  stressVM.currentBPM != nil {
-                            Text(predictionError)
-                                .font(.footnote)
-                                .foregroundColor(.orange)
-                                .multilineTextAlignment(.center)
-                        }
+                                    .padding(16)
+                                    .glassCard(cornerRadius: 16)
+                                } else if let predictionError = stressVM.errorMessage {
+                                    Text(predictionError)
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.center)
+                                }
 
-                        Button {
-                            saveFinishedStressMeasurement()
-                        } label: {
-                            Label("Save Measurement", systemImage: "checkmark")
-                                .measurementPrimaryButtonStyle()
+                                if let bpm = stressVM.currentBPM {
+                                    MeasurementStatePromptCard(bpm: bpm, selectedState: $selectedState)
+
+                                    Button(action: saveFinishedStressMeasurement) {
+                                        Label("Save Measurement", systemImage: "checkmark")
+                                            .fontWeight(.semibold)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 8)
+                                    }
+                                    .buttonStyle(.glassProminent)
+                                    .tint(.red)
+                                    .disabled(selectedState == nil || stressVM.isPredicting)
+                                }
+
+                                Button("Measure Again", action: stressVM.dismissResult)
+                            }
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 24)
+                            .frame(maxWidth: .infinity, minHeight: 400)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(selectedState == nil || stressVM.currentBPM == nil || stressVM.isPredicting)
-                        .opacity((selectedState == nil || stressVM.currentBPM == nil || stressVM.isPredicting) ? 0.55 : 1)
-                        .padding(.horizontal, 64)
-                        }
-                        .padding(.vertical, 24)
-                        .frame(maxWidth: .infinity, minHeight: 400)
                     }
                 }
 
@@ -296,22 +332,16 @@ private struct StressContentView: View {
 
                 Group {
                     if stressVM.phase == .measuring {
-                        Button(role: .destructive) {
+                        LiquidGlassStopButton {
                             stressVM.stopSessionEarly()
-                        } label: {
-                            Text("Stop")
                         }
-                        .buttonStyle(.bordered)
-                        .tint(.red)
                     }
                 }
-                .padding(.bottom, 20)
+                .padding(.bottom, enableTapMeasurement ? 44 : 24)
             }
         }
         .onChange(of: stressVM.phase) { _, newPhase in
-            if newPhase != .finished {
-                selectedState = nil
-            }
+            if newPhase != .finished { selectedState = nil }
         }
         .alert("Flash Unavailable", isPresented: .constant(stressVM.flashUnavailableAlert != nil)) {
             Button("OK") {
@@ -319,30 +349,212 @@ private struct StressContentView: View {
                 stressVM.stopSessionEarly()
             }
         } message: {
-            if let alert = stressVM.flashUnavailableAlert {
-                Text(alert)
-            }
+            if let alert = stressVM.flashUnavailableAlert { Text(alert) }
         }
     }
 
     private func saveFinishedStressMeasurement() {
         guard let bpm = stressVM.currentBPM, let state = selectedState else { return }
-        let stress = stressVM.stressResult.map { Int($0.stressLevelPct.rounded()) }
-        let explanation = stressVM.stressResult?.explanation
+        let stressPct = stressVM.stressResult.map { Int($0.stressLevelPct.rounded()) }
         let entry = HeartRateEntry(
             bpm: bpm,
             date: Date(),
-            stressLevel: stress,
+            stressLevel: stressPct,
             activityState: state,
-            stressExplanation: explanation,
+            stressExplanation: stressVM.stressResult?.explanation
         )
         vm.addEntry(entry)
         selectedState = nil
-        stressVM.phase = .idle
+        stressVM.dismissResult()
     }
 }
 
-// MARK: - Tap Measurement Content
+// MARK: - Stress Measurement Content (Tap)
+
+private struct TapStressContentView: View {
+    @ObservedObject var vm: HeartRateViewModel
+    @ObservedObject var tapStressVM: TapStressViewModel
+    @State private var selectedState: MeasurementState? = nil
+    let onStart: () -> Void
+
+    private var totalForCurrentPhase: Int {
+        tapStressVM.phase == .measuring ? 60 : 0
+    }
+
+    var body: some View {
+        ZStack {
+            VStack(spacing: 16) {
+                if tapStressVM.phase == .idle {
+                    VStack(spacing: 16) {
+                        Image(systemName: "hand.tap.fill")
+                            .font(.system(size: 48))
+                            .foregroundStyle(.red.opacity(0.85))
+                            .padding(.bottom, 4)
+
+                        Text("Stress Measurement")
+                            .font(.title2)
+                            .fontWeight(.bold)
+
+                        Text("Find your pulse on your neck or wrist, then tap the heart in rhythm for 60 seconds to estimate stress.")
+                            .multilineTextAlignment(.center)
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal)
+
+                        Button {
+                            onStart()
+                            tapStressVM.startSession()
+                        } label: {
+                            Label("Start Stress Session", systemImage: "play.fill")
+                                .fontWeight(.semibold)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .tint(.red)
+                        .padding(.horizontal, 56)
+                        .padding(.top, 8)
+                    }
+                    .frame(maxHeight: .infinity, alignment: .center)
+
+                } else if tapStressVM.phase == .measuring {
+                    VStack(spacing: 16) {
+                        Spacer()
+
+                        HeartTimerView(
+                            heartScale: tapStressVM.heartScale,
+                            secondsLeft: tapStressVM.secondsLeft,
+                            totalSeconds: totalForCurrentPhase,
+                            heartSize: 126,
+                            color: .purple,
+                            heartIconScale: 0.78
+                        )
+                        .contentShape(Rectangle())
+                        .onTapGesture { tapStressVM.recordTap() }
+
+                        Group {
+                            if tapStressVM.canShowBPM, let bpm = tapStressVM.currentBPM {
+                                Text("\(bpm) BPM")
+                                    .font(.system(size: 42, weight: .bold, design: .rounded))
+                                    .monospacedDigit()
+                            } else if !tapStressVM.hasTapped {
+                                Text("Tap the heart to begin…")
+                                    .foregroundColor(.secondary)
+                            } else {
+                                Text("Keep tapping in rhythm…")
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 68, alignment: .top)
+
+                        Spacer()
+                    }
+
+                } else if tapStressVM.phase == .finished {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(spacing: 20) {
+                                if let bpm = tapStressVM.currentBPM {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "heart.fill")
+                                            .foregroundStyle(.red)
+                                        Text("\(bpm) BPM")
+                                            .font(.title3.weight(.semibold))
+                                            .monospacedDigit()
+                                    }
+                                    .foregroundStyle(.secondary)
+                                }
+
+                                if tapStressVM.isPredicting {
+                                    ProgressView("Analyzing…")
+                                } else if let result = tapStressVM.stressResult {
+                                    let pct = result.stressLevelPct
+                                    let band = BackendStressBand(percentage: pct)
+                                    VStack(spacing: 4) {
+                                        Text(pct / 100, format: .percent.precision(.fractionLength(0...1)))
+                                            .font(.system(size: 48, weight: .bold, design: .rounded))
+                                            .foregroundStyle(band.color)
+                                        Text("\(band.rawValue) estimated stress")
+                                            .font(.title3.weight(.semibold))
+                                    }
+
+                                    BackendStressInsightsView(
+                                        percentage: pct,
+                                        explanation: result.explanation,
+                                        onAnalysisExpanded: {
+                                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                                                withAnimation(.easeInOut(duration: 0.3)) {
+                                                    proxy.scrollTo("stressInsightsBottom", anchor: .bottom)
+                                                }
+                                            }
+                                        }
+                                    )
+                                    .padding(16)
+                                    .glassCard(cornerRadius: 16)
+                                } else if let predictionError = tapStressVM.errorMessage {
+                                    Text(predictionError)
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.center)
+                                }
+
+                                if let bpm = tapStressVM.currentBPM {
+                                    MeasurementStatePromptCard(bpm: bpm, selectedState: $selectedState)
+
+                                    Button(action: saveFinishedTapStressMeasurement) {
+                                        Label("Save Measurement", systemImage: "checkmark")
+                                            .fontWeight(.semibold)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 8)
+                                    }
+                                    .buttonStyle(.glassProminent)
+                                    .tint(.red)
+                                    .disabled(selectedState == nil || tapStressVM.isPredicting)
+                                }
+
+                                Button("Measure Again", action: tapStressVM.dismissResult)
+                            }
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 24)
+                            .frame(maxWidth: .infinity, minHeight: 400)
+                        }
+                    }
+                }
+
+                Spacer()
+
+                Group {
+                    if tapStressVM.phase == .measuring {
+                        LiquidGlassStopButton {
+                            tapStressVM.stopSession()
+                        }
+                    }
+                }
+                .padding(.bottom, 44)
+            }
+        }
+        .onChange(of: tapStressVM.phase) { _, newPhase in
+            if newPhase != .finished { selectedState = nil }
+        }
+    }
+
+    private func saveFinishedTapStressMeasurement() {
+        guard let bpm = tapStressVM.currentBPM, let state = selectedState else { return }
+        let stressPct = tapStressVM.stressResult.map { Int($0.stressLevelPct.rounded()) }
+        let entry = HeartRateEntry(
+            bpm: bpm,
+            date: Date(),
+            stressLevel: stressPct,
+            activityState: state,
+            stressExplanation: tapStressVM.stressResult?.explanation
+        )
+        vm.addEntry(entry)
+        selectedState = nil
+        tapStressVM.dismissResult()
+    }
+}
+
+// MARK: - Heart Rate Measurement Content (Tap)
 
 private struct TapContentView: View {
     @ObservedObject var vm: HeartRateViewModel
@@ -350,10 +562,7 @@ private struct TapContentView: View {
     let onStart: () -> Void
 
     private var totalForCurrentPhase: Int {
-        switch vm.phase {
-        case .measuring: return 12
-        default: return 0
-        }
+        vm.phase == .measuring ? 12 : 0
     }
 
     var body: some View {
@@ -363,10 +572,10 @@ private struct TapContentView: View {
                 VStack(spacing: 16) {
                     Image(systemName: "hand.tap.fill")
                         .font(.system(size: 48))
-                        .foregroundStyle(.red.opacity(0.8))
+                        .foregroundStyle(.red.opacity(0.85))
                         .padding(.bottom, 4)
 
-                    Text("Tap Measurement")
+                    Text("Heart Rate Measurement")
                         .font(.title2)
                         .fontWeight(.bold)
 
@@ -379,11 +588,14 @@ private struct TapContentView: View {
                         onStart()
                         vm.startSession()
                     } label: {
-                        Label("Start Tap Session", systemImage: "play.fill")
-                            .measurementPrimaryButtonStyle()
+                        Label("Start Heart Rate Session", systemImage: "play.fill")
+                            .fontWeight(.semibold)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
                     }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 64)
+                    .buttonStyle(.glassProminent)
+                    .tint(.red)
+                    .padding(.horizontal, 56)
                     .padding(.top, 8)
                 }
                 .frame(maxHeight: .infinity, alignment: .center)
@@ -401,50 +613,51 @@ private struct TapContentView: View {
                         heartIconScale: 0.78
                     )
                     .contentShape(Rectangle())
-                    .onTapGesture {
-                        vm.recordTap()
-                    }
+                    .onTapGesture { vm.recordTap() }
 
-                    if let bpm = vm.currentBPM, vm.canShowBPM {
-                        Text("\(bpm) BPM")
-                            .font(.system(size: 42, weight: .bold))
-                    } else if !vm.hasTapped {
-                        Text("Tap the heart to begin…")
-                            .foregroundColor(.gray)
-                    } else {
-                        Text("Keep tapping…")
-                            .foregroundColor(.gray)
+                    Group {
+                        if let bpm = vm.currentBPM, vm.canShowBPM {
+                            Text("\(bpm) BPM")
+                                .font(.system(size: 42, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                        } else if !vm.hasTapped {
+                            Text("Tap the heart to begin…")
+                                .foregroundColor(.secondary)
+                        } else {
+                            Text("Keep tapping…")
+                                .foregroundColor(.secondary)
+                        }
                     }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 68, alignment: .top)
 
                     Spacer()
 
-                    Button("Stop") { vm.stopSession() }
-                        .buttonStyle(.bordered)
-                        .tint(.red)
-                        .padding(.bottom, 20)
+                    LiquidGlassStopButton { vm.stopSession() }
+                        .padding(.bottom, 28)
                 }
 
             case .finished:
                 VStack(spacing: 16) {
                     if let bpm = vm.currentBPM {
                         Text("\(bpm) BPM")
-                            .font(.system(size: 42, weight: .bold))
+                            .font(.system(size: 42, weight: .bold, design: .rounded))
 
-                        MeasurementStatePromptCard(
-                            bpm: bpm,
-                            selectedState: $selectedState
-                        )
+                        MeasurementStatePromptCard(bpm: bpm, selectedState: $selectedState)
+                            .padding(.horizontal, 8)
 
                         Button {
                             saveFinishedTapMeasurement(bpm: bpm)
                         } label: {
                             Label("Save Measurement", systemImage: "checkmark")
-                                .measurementPrimaryButtonStyle()
+                                .fontWeight(.semibold)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.glassProminent)
+                        .tint(.red)
                         .disabled(selectedState == nil)
-                        .opacity(selectedState == nil ? 0.55 : 1)
-                        .padding(.horizontal, 64)
+                        .padding(.horizontal, 56)
                     } else {
                         Text("No data recorded")
                             .foregroundColor(.secondary)
@@ -452,10 +665,13 @@ private struct TapContentView: View {
                             vm.startNewSession()
                         } label: {
                             Label("Try Again", systemImage: "arrow.counterclockwise")
-                                .measurementPrimaryButtonStyle()
+                                .fontWeight(.semibold)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
                         }
-                        .buttonStyle(.plain)
-                        .padding(.horizontal, 64)
+                        .buttonStyle(.glassProminent)
+                        .tint(.red)
+                        .padding(.horizontal, 56)
                     }
                 }
                 .frame(maxHeight: .infinity, alignment: .center)
@@ -465,9 +681,7 @@ private struct TapContentView: View {
         }
         .padding()
         .onChange(of: vm.phase) { _, newPhase in
-            if newPhase != .finished {
-                selectedState = nil
-            }
+            if newPhase != .finished { selectedState = nil }
         }
     }
 
@@ -480,19 +694,17 @@ private struct TapContentView: View {
     }
 }
 
-// MARK: - Camera Measurement Content
+// MARK: - Heart Rate Measurement Content (Camera)
 
 private struct CameraContentView: View {
     @ObservedObject var vm: HeartRateViewModel
     @ObservedObject var autoVM: AutoHeartRateViewModel
+    @AppStorage("enableTapMeasurement") private var enableTapMeasurement = false
     @State private var selectedState: MeasurementState? = nil
     let onStart: () -> Void
 
     private var totalForCurrentPhase: Int {
-        switch autoVM.phase {
-        case .measuring: return 12
-        default: return 0
-        }
+        autoVM.phase == .measuring ? 12 : 0
     }
 
     var body: some View {
@@ -502,10 +714,10 @@ private struct CameraContentView: View {
                     VStack(spacing: 16) {
                         Image(systemName: "camera.fill")
                             .font(.system(size: 48))
-                            .foregroundStyle(.red.opacity(0.8))
+                            .foregroundStyle(.red.opacity(0.85))
                             .padding(.bottom, 4)
 
-                        Text("Camera Measurement")
+                        Text("Heart Rate Measurement")
                             .font(.title2)
                             .fontWeight(.bold)
 
@@ -518,11 +730,14 @@ private struct CameraContentView: View {
                             onStart()
                             autoVM.startSession()
                         } label: {
-                            Label("Start Camera Session", systemImage: "play.fill")
-                                .measurementPrimaryButtonStyle()
+                            Label("Start Heart Rate Session", systemImage: "play.fill")
+                                .fontWeight(.semibold)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
                         }
-                        .buttonStyle(.plain)
-                        .padding(.horizontal, 64)
+                        .buttonStyle(.glassProminent)
+                        .tint(.red)
+                        .padding(.horizontal, 56)
                         .padding(.top, 8)
                     }
                     .frame(maxHeight: .infinity, alignment: .center)
@@ -547,13 +762,18 @@ private struct CameraContentView: View {
                             )
                         }
 
-                        if autoVM.canShowBPM, let bpm = autoVM.currentBPM {
-                            Text("\(bpm) BPM")
-                                .font(.system(size: 42, weight: .bold))
-                        } else {
-                            Text("Calibrating… keep fingertip on camera")
-                                .foregroundColor(.secondary)
+                        Group {
+                            if autoVM.canShowBPM, let bpm = autoVM.currentBPM {
+                                Text("\(bpm) BPM")
+                                    .font(.system(size: 42, weight: .bold, design: .rounded))
+                                    .monospacedDigit()
+                            } else {
+                                Text("Calibrating… keep fingertip on camera")
+                                    .foregroundColor(.secondary)
+                            }
                         }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 68, alignment: .top)
 
                         Spacer()
                     }
@@ -562,23 +782,23 @@ private struct CameraContentView: View {
                     VStack(spacing: 16) {
                         if let bpm = autoVM.currentBPM {
                             Text("\(bpm) BPM")
-                                .font(.system(size: 42, weight: .bold))
+                                .font(.system(size: 42, weight: .bold, design: .rounded))
 
-                            MeasurementStatePromptCard(
-                                bpm: bpm,
-                                selectedState: $selectedState
-                            )
+                            MeasurementStatePromptCard(bpm: bpm, selectedState: $selectedState)
+                                .padding(.horizontal, 24)
 
                             Button {
                                 saveFinishedCameraMeasurement(bpm: bpm)
                             } label: {
                                 Label("Save Measurement", systemImage: "checkmark")
-                                    .measurementPrimaryButtonStyle()
+                                    .fontWeight(.semibold)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.glassProminent)
+                            .tint(.red)
                             .disabled(selectedState == nil)
-                            .opacity(selectedState == nil ? 0.55 : 1)
-                            .padding(.horizontal, 64)
+                            .padding(.horizontal, 56)
                         } else {
                             Text("No result")
                                 .foregroundColor(.secondary)
@@ -586,10 +806,13 @@ private struct CameraContentView: View {
                                 autoVM.phase = .idle
                             } label: {
                                 Label("Try Again", systemImage: "arrow.counterclockwise")
-                                    .measurementPrimaryButtonStyle()
+                                    .fontWeight(.semibold)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
                             }
-                            .buttonStyle(.plain)
-                            .padding(.horizontal, 64)
+                            .buttonStyle(.glassProminent)
+                            .tint(.red)
+                            .padding(.horizontal, 56)
                         }
                     }
                     .frame(maxHeight: .infinity, alignment: .center)
@@ -597,25 +820,16 @@ private struct CameraContentView: View {
 
                 Spacer()
 
-                // Bottom-fixed stop button during measurement
                 Group {
                     if autoVM.phase == .measuring {
-                        Button(role: .destructive) {
-                            autoVM.stopSessionEarly()
-                        } label: {
-                            Text("Stop")
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(.red)
+                        LiquidGlassStopButton { autoVM.stopSessionEarly() }
                     }
                 }
-                .padding(.bottom, 44)
+                .padding(.bottom, enableTapMeasurement ? 44 : 24)
             }
         }
         .onChange(of: autoVM.phase) { _, newPhase in
-            if newPhase != .finished {
-                selectedState = nil
-            }
+            if newPhase != .finished { selectedState = nil }
         }
         .alert("Flash Unavailable", isPresented: .constant(autoVM.flashUnavailableAlert != nil)) {
             Button("OK") {
@@ -623,9 +837,7 @@ private struct CameraContentView: View {
                 autoVM.stopSessionEarly()
             }
         } message: {
-            if let alert = autoVM.flashUnavailableAlert {
-                Text(alert)
-            }
+            if let alert = autoVM.flashUnavailableAlert { Text(alert) }
         }
     }
 
@@ -641,6 +853,7 @@ private struct CameraContentView: View {
 private struct MeasurementStatePromptCard: View {
     let bpm: Int
     @Binding var selectedState: MeasurementState?
+    @Environment(\.colorScheme) private var colorScheme
 
     private var assessment: HeartRateRangeAssessment? {
         guard let selectedState else { return nil }
@@ -664,7 +877,7 @@ private struct MeasurementStatePromptCard: View {
             .padding(.vertical, 10)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(.secondarySystemGroupedBackground))
+                    .fill(AppPalette.subtleFill(for: colorScheme))
             )
 
             if let assessment {
@@ -690,29 +903,7 @@ private struct MeasurementStatePromptCard: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
-        .frame(maxWidth: 420)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(.tertiarySystemGroupedBackground))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.primary.opacity(0.06), lineWidth: 1)
-        )
-        .padding(.horizontal, 24)
-    }
-}
-
-private extension View {
-    func measurementPrimaryButtonStyle() -> some View {
-        self
-            .fontWeight(.semibold)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .background(
-                LinearGradient(colors: [.pink, .red], startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-            )
-            .foregroundColor(.white)
+        .frame(maxWidth: .infinity)
+        .glassCard(cornerRadius: 16)
     }
 }

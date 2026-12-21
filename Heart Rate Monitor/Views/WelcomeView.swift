@@ -10,12 +10,8 @@ struct WelcomeView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [Color(red: 0.09, green: 0.07, blue: 0.07), Color(red: 0.26, green: 0.05, blue: 0.05)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            AppAmbientBackground()
+                .environment(\.colorScheme, .dark)
 
             VStack(spacing: 18) {
                 Spacer(minLength: 12)

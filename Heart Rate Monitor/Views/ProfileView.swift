@@ -33,8 +33,7 @@ struct ProfileView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                Color(.systemGroupedBackground)
-                    .ignoresSafeArea()
+                AppAmbientBackground()
 
                 GeometryReader { proxy in
                     ScrollView {
@@ -123,14 +122,10 @@ struct ProfileView: View {
                         .fontWeight(.semibold)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(
-                    LinearGradient(colors: [.pink, .red], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                )
-                .foregroundColor(.white)
+                .padding(.vertical, 8)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.glassProminent)
+            .tint(.red)
             .padding(.horizontal, 40)
         }
         .frame(maxWidth: .infinity, alignment: .center)
@@ -164,11 +159,7 @@ struct ProfileView: View {
                     Divider().padding(.leading, 48)
                     profileRow(icon: "heart.text.clipboard", label: "Health", value: auth.healthIssues ?? "", editable: .health)
                 }
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.primary.opacity(0.06), lineWidth: 1)
-                )
+                .glassCard(cornerRadius: 18)
             }
 
             if let err = profileError {
@@ -180,7 +171,7 @@ struct ProfileView: View {
             }
 
             // Sign out
-            Button(role: .destructive) {
+            Button {
                 let gen = UINotificationFeedbackGenerator()
                 gen.notificationOccurred(.warning)
                 auth.signOut()
@@ -190,19 +181,11 @@ struct ProfileView: View {
                     Text("Sign Out")
                         .fontWeight(.semibold)
                 }
+                .foregroundStyle(.red)
                 .padding(.horizontal, 18)
-                .padding(.vertical, 14)
-                .foregroundStyle(Color.red.opacity(0.9))
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.red.opacity(0.08))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(Color.red.opacity(0.22), lineWidth: 1)
-                        )
-                )
+                .padding(.vertical, 6)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.glass)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.top, 8)
 
@@ -252,14 +235,7 @@ struct ProfileView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.primary.opacity(0.06), lineWidth: 1)
-        )
+        .glassCard(cornerRadius: 20)
     }
 
     private var profileAvatar: some View {
@@ -396,14 +372,28 @@ struct AuthSheetView: View {
     @EnvironmentObject private var auth: AuthViewModel
     @Binding var selectedTab: Int
 
+    private enum AuthTab: Int, CaseIterable, Identifiable {
+        case login = 0
+        case signUp = 1
+        var id: Int { rawValue }
+        var title: String { self == .login ? "Log In" : "Sign Up" }
+    }
+
+    private var authTabBinding: Binding<AuthTab> {
+        Binding(
+            get: { AuthTab(rawValue: selectedTab) ?? .login },
+            set: { selectedTab = $0.rawValue }
+        )
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("", selection: $selectedTab) {
-                    Text("Log In").tag(0)
-                    Text("Sign Up").tag(1)
-                }
-                .pickerStyle(.segmented)
+                AccentPillPicker(
+                    options: AuthTab.allCases,
+                    selection: authTabBinding,
+                    title: \.title
+                )
                 .padding(.horizontal)
                 .padding(.top, 4)
                 .padding(.bottom, 12)
@@ -422,6 +412,7 @@ struct AuthSheetView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .scrollIndicators(.hidden)
             }
+            .background(AppAmbientBackground())
             .navigationTitle(selectedTab == 0 ? "Log In" : "Sign Up")
             .navigationBarTitleDisplayMode(.inline)
         }

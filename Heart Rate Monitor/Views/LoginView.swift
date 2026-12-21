@@ -100,13 +100,11 @@ struct LoginView: View {
                             .fontWeight(.semibold)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(LinearGradient(colors: [.red, .pink], startPoint: .topLeading, endPoint: .bottomTrailing),
-                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .foregroundColor(.white)
+                    .padding(.vertical, 8)
                 }
                 .disabled(isLoginDisabled)
-                .buttonStyle(.plain)
+                .buttonStyle(.glassProminent)
+                .tint(.red)
                 .padding(.top, 8)
             }
         }
